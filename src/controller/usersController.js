@@ -1,5 +1,7 @@
 const db = require('../config/db')
 const bcrypt = require('bcrypt')
+const jwt = require('jsonwebtoken')
+const { addToBlacklist } = require('../utils/tokenBlacklist')
 
 const TampilDataUser = async (req, res, next) => {
     try{
@@ -52,7 +54,7 @@ const CreateDataUser = async (req, res, next) => {
 
         const hashing = await bcrypt.hash(data.password, 10)
         const query = "INSERT INTO tb_users (nama, email, password, role) VALUES (?,?,?,?)"
-        await db.execute (query, [data.nama, data.email, hashing, data.role, ])
+        await db.execute (query, [data.nama, data.email, hashing, 'user' ])
         return res.status(201).json({
             status: 'success',
             message: "Registerasi berhasil"
@@ -61,6 +63,75 @@ const CreateDataUser = async (req, res, next) => {
         next (error)
     }
 }
+
+const login = async (req, res, next) => {
+    try{
+        const {nama, email, password, role} = req.body
+
+        if (!nama || !email || !password || !role) {
+            return res.status(400).json ({
+                message: 'semua data wajib di isi'
+            })
+        }
+
+        // cek nama mu di sini
+        const query = 'SELECT * FROM tb_users WHERE nama = ?'
+        const [rows] = await db.execute(query, [nama])
+
+        if (rows.length === 0) {
+            return res.status(401).json({
+                message: 'Nama atau Password salah'
+            })
+        }
+
+        const user = rows[0];
+
+        // bandingkan password mu di sini dengan password database
+        const isMatch = await bcrypt.compare(password, user.password)
+
+        if (!isMatch) {
+            return res.status(401).json ({
+                message: 'Nama atau Password salah'
+            })
+        }
+
+        // buat token mu untuk user
+        const token = jwt.sign(
+            {id: user.id,
+             nama: user.nama,
+             role: user.role
+            },
+            process.env.JWT_SECRET,
+            { expiresIn: '1h' }
+        )
+
+        return res.status(200).json({
+            message: 'login berhasil',
+            token: token
+        })
+        
+    } catch (error) {
+        next (error);
+    }
+}
+
+const logout = (req,res) => {
+    const token = req.headers.authorization;
+
+    if (!token) {
+        return res.status(400).json ({
+            message: 'token tidak ditemukan'
+        })
+    }
+
+    addToBlacklist(token)
+
+    return res.status(200).json({
+        message: 'Logout berhasil'
+    })
+}
+
+    
 
 const UpdateDataUser = async (req, res, next) => {
     try{
@@ -105,6 +176,8 @@ module.exports = {
     TampilDataUser,
     TampilDataUserById,
     CreateDataUser,
+    login,
+    logout,
     UpdateDataUser,
     DeleteDataUser
 }
